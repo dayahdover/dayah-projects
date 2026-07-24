@@ -1,0 +1,889 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>Claude Pet</title>
+<style>
+  :root {
+    --lavender: #d6cbe9;
+    --cream: #f3e9d2;
+    --plum: #6b4fa0;
+    --mint: #8be6b4;
+    --coral: #e8927c;
+    --ink: #0b0616;
+    --glass: rgba(24, 14, 42, 0.92);
+    --line: rgba(214, 203, 233, 0.3);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { background: transparent; overflow: hidden; height: 100%; }
+  body {
+    font: 11px/1.4 -apple-system, "SF Pro Text", system-ui, sans-serif;
+    color: var(--cream);
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+  #root { position: relative; width: 340px; height: 344px; }
+
+  /* --------------------------- status bubble ----------------------------- */
+  #pop {
+    position: absolute;
+    right: 24px; bottom: 140px;
+    max-width: 250px;
+    min-width: 120px;
+    background: var(--glass);
+    border: 1.5px solid var(--line);
+    border-radius: 17px;
+    padding: 7px 11px 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+    backdrop-filter: blur(16px);
+    transform-origin: 80% 100%;
+    transition: opacity 0.25s ease, transform 0.25s cubic-bezier(0.3, 1.4, 0.5, 1);
+    cursor: grab;
+  }
+  #pop.hidden { opacity: 0; transform: translateY(8px) scale(0.88); pointer-events: none; }
+  #pop.dragging { cursor: grabbing; }
+  #pop::after {
+    content: "";
+    position: absolute;
+    right: 34px; bottom: -6px;
+    width: 10px; height: 10px;
+    border-radius: 2px;
+    background: var(--glass);
+    border-right: 1.5px solid var(--line);
+    border-bottom: 1.5px solid var(--line);
+    transform: rotate(45deg);
+  }
+  #head { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .chip {
+    font-size: 7px; font-weight: 700; letter-spacing: 0.08em;
+    color: var(--ink);
+    background: linear-gradient(135deg, #e8ddf7, #c9b8ec);
+    border-radius: 5px;
+    padding: 1px 4px;
+    flex: none;
+  }
+  #dot { width: 6px; height: 6px; border-radius: 50%; background: #8f86a8; flex: none; }
+  #dot.active { background: #b9a5ee; animation: pulse 1.4s ease-in-out infinite; }
+  #dot.done { background: var(--mint); }
+  @keyframes pulse { 50% { opacity: 0.35; } }
+  #title { font-weight: 650; font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+  #time {
+    margin-left: auto;
+    padding-left: 7px;
+    font-variant-numeric: tabular-nums;
+    font-size: 10px;
+    color: var(--lavender);
+    opacity: 0.85;
+  }
+  #detail {
+    margin-top: 3px;
+    font-size: 10.5px;
+    color: var(--lavender);
+    opacity: 0.95;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #detail.thought { font-style: italic; }
+  #detail:empty { display: none; }
+  #others { margin-top: 4px; border-top: 1px solid rgba(214, 203, 233, 0.1); padding-top: 3px; }
+  #others:empty { display: none; border: 0; margin: 0; padding: 0; }
+  .sess { display: flex; align-items: center; gap: 5px; padding: 1.5px 0; font-size: 10px; }
+  .sess .sdot { width: 5px; height: 5px; border-radius: 50%; background: #8f86a8; flex: none; }
+  .sess .sdot.active { background: #b9a5ee; animation: pulse 1.4s ease-in-out infinite; }
+  .sess .sdot.done { background: var(--mint); }
+  .sess .sproj { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sess .swhat { margin-left: auto; padding-left: 7px; color: var(--lavender); opacity: 0.85; white-space: nowrap; }
+  #dots { display: none; gap: 3.5px; margin-top: 5px; }
+  #dots.on { display: flex; }
+  #dots i {
+    width: 4px; height: 4px; border-radius: 50%;
+    background: #b9a5ee;
+    animation: hopdot 1.1s ease-in-out infinite;
+  }
+  #dots i:nth-child(2) { animation-delay: 0.15s; }
+  #dots i:nth-child(3) { animation-delay: 0.3s; }
+  @keyframes hopdot { 40% { transform: translateY(-3.5px); opacity: 0.5; } }
+
+  /* ------------------------------- mascot -------------------------------- */
+  #mascot {
+    position: absolute;
+    right: 8px; bottom: 4px;
+    width: 124px; height: 124px;
+    cursor: grab;
+  }
+  #mascot.dragging { cursor: grabbing; }
+  #float { animation: levitate 4.5s ease-in-out infinite; width: 100%; height: 100%; }
+  #mascot.spinning #float { animation: spin360 0.9s cubic-bezier(0.4, 0, 0.3, 1) 1; }
+  @keyframes levitate { 50% { transform: translateY(-4px); } }
+  @keyframes spin360 { to { transform: rotate(360deg); } }
+  #inner {
+    width: 100%; height: 100%;
+    transform-origin: 50% 82%;
+    transition: transform 0.25s ease;
+  }
+  #mascot.working #inner { animation: bob 1.8s ease-in-out infinite; }
+  #mascot.thinking #inner { animation: sway 2.8s ease-in-out infinite; }
+  #mascot.sleeping #inner { animation: breathe 4.2s ease-in-out infinite; }
+  #mascot.done #inner { animation: hop 0.95s cubic-bezier(0.28, 1.6, 0.5, 1) 2; }
+  #mascot.hovered #inner { animation: wiggle 0.75s ease-in-out infinite; }
+  #mascot.boop #inner { animation: squash 0.55s cubic-bezier(0.3, 1.8, 0.5, 1) 1; }
+  #mascot.stretch #inner { animation: bigstretch 0.85s cubic-bezier(0.3, 1.5, 0.5, 1) 1; }
+  #mascot.dragging #inner { animation: dangle 1s ease-in-out infinite; }
+  @keyframes bob { 50% { transform: translateY(-5px); } }
+  @keyframes sway { 50% { transform: rotate(-4deg); } }
+  @keyframes breathe { 50% { transform: scale(1.028); } }
+  @keyframes hop {
+    30% { transform: translateY(-15px) scale(1.04); }
+    60% { transform: translateY(0) scale(0.97); }
+  }
+  @keyframes wiggle {
+    25% { transform: rotate(4deg) scale(1.05); }
+    75% { transform: rotate(-4deg) scale(1.05); }
+  }
+  @keyframes squash {
+    30% { transform: scaleX(1.2) scaleY(0.8); }
+    60% { transform: scaleX(0.92) scaleY(1.1) translateY(-7px); }
+  }
+  @keyframes bigstretch {
+    35% { transform: scaleY(1.14) scaleX(0.94) translateY(-4px); }
+    70% { transform: scaleY(0.97) scaleX(1.03); }
+  }
+  @keyframes dangle {
+    25% { transform: scale(1.07) rotate(6deg); }
+    75% { transform: scale(1.07) rotate(-6deg); }
+  }
+  svg { display: block; width: 100%; height: 100%; }
+  #eyes { transition: transform 0.16s ease-out; }
+  .eyeball { transform-origin: center; transition: transform 0.1s; }
+  #mascot.blink .eyeball { transform: scaleY(0.08); }
+  #mascot.wide #eyes { transform: scale(1.13); }
+  .star { transform-box: fill-box; transform-origin: center; animation: twinkle 2.6s ease-in-out infinite; }
+  .star.s2 { animation-delay: 0.9s; animation-duration: 3.2s; }
+  .star.s3 { animation-delay: 1.7s; animation-duration: 2.2s; }
+  @keyframes twinkle {
+    0%, 100% { opacity: 0.25; transform: scale(0.75); }
+    50% { opacity: 1; transform: scale(1.12); }
+  }
+  #shoot { opacity: 0; }
+  #shoot.go { animation: shootstar 1.15s ease-in 1; }
+  @keyframes shootstar {
+    0% { opacity: 0; transform: translate(0, 0); }
+    12% { opacity: 0.95; }
+    100% { opacity: 0; transform: translate(-110px, 64px); }
+  }
+
+  /* thinking bubble */
+  #tbubble {
+    position: absolute;
+    top: -8px; right: 8px;
+    display: none; gap: 4px;
+    background: rgba(243, 233, 210, 0.95);
+    border-radius: 11px;
+    padding: 4px 7px;
+  }
+  #mascot.thinking #tbubble { display: flex; }
+  #tbubble i {
+    width: 4.5px; height: 4.5px; border-radius: 50%;
+    background: var(--plum);
+    animation: dotpulse 1.2s ease-in-out infinite;
+  }
+  #tbubble i:nth-child(2) { animation-delay: 0.2s; }
+  #tbubble i:nth-child(3) { animation-delay: 0.4s; }
+  @keyframes dotpulse { 50% { opacity: 0.25; transform: translateY(-2px); } }
+
+  /* speech bubble */
+  #speech {
+    position: absolute;
+    top: 0; left: -50px;
+    background: rgba(243, 233, 210, 0.97);
+    color: var(--plum);
+    font-size: 10.5px; font-weight: 700;
+    border-radius: 12px 12px 3px 12px;
+    padding: 4px 9px;
+    opacity: 0;
+    transform: translateY(5px) scale(0.85);
+    transition: opacity 0.22s ease, transform 0.22s cubic-bezier(0.3, 1.5, 0.5, 1);
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  #speech.show { opacity: 1; transform: none; }
+
+  .z {
+    position: absolute;
+    right: 26px; top: 4px;
+    color: var(--lavender);
+    font-weight: 700;
+    opacity: 0;
+    pointer-events: none;
+  }
+  #mascot.sleeping .z { animation: zfloat 3s ease-in infinite; }
+  #mascot.sleeping .z:nth-child(2) { font-size: 10px; right: 14px; animation-delay: 1s; }
+  #mascot.sleeping .z:nth-child(3) { font-size: 8px; right: 38px; animation-delay: 2s; }
+  @keyframes zfloat {
+    0% { opacity: 0; transform: translateY(6px); }
+    30% { opacity: 0.9; }
+    100% { opacity: 0; transform: translateY(-22px); }
+  }
+
+  .particle { position: absolute; pointer-events: none; font-size: 12px; animation: fling 0.95s ease-out forwards; }
+  .particle.paper { width: 6px; height: 9px; border-radius: 2px; font-size: 0; animation: flingspin 1.2s ease-out forwards; }
+  .particle.drift { animation: driftup 2.4s ease-out forwards; font-size: 10px; }
+  @keyframes fling {
+    0% { opacity: 1; transform: translate(0, 0) scale(0.6); }
+    100% { opacity: 0; transform: translate(var(--fx), var(--fy)) scale(1.15); }
+  }
+  @keyframes flingspin {
+    0% { opacity: 1; transform: translate(0, 0) rotate(0); }
+    100% { opacity: 0; transform: translate(var(--fx), var(--fy)) rotate(var(--rot)); }
+  }
+  @keyframes driftup {
+    0% { opacity: 0; transform: translateY(4px) scale(0.7); }
+    25% { opacity: 0.9; }
+    100% { opacity: 0; transform: translateY(-34px) scale(1.05) rotate(20deg); }
+  }
+
+  #menu {
+    position: absolute;
+    display: none;
+    background: var(--glass);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 4px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    backdrop-filter: blur(14px);
+    z-index: 10;
+    min-width: 122px;
+  }
+  #menu.show { display: block; }
+  #menu button {
+    display: block;
+    width: 100%;
+    border: 0; background: transparent;
+    color: var(--cream);
+    font: 11px -apple-system, system-ui, sans-serif;
+    text-align: left;
+    padding: 5px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  #menu button:hover { background: rgba(214, 203, 233, 0.18); }
+  #menu button.sel::after { content: " ✓"; color: var(--mint); }
+  #menu hr { border: 0; border-top: 1px solid rgba(214, 203, 233, 0.12); margin: 3px 4px; }
+</style>
+</head>
+<body>
+<div id="root">
+  <div id="pop" class="hidden">
+    <div id="head">
+      <span class="chip">CLAUDE</span>
+      <span id="dot"></span>
+      <span id="title"></span>
+      <span id="time"></span>
+    </div>
+    <div id="detail"></div>
+    <div id="others"></div>
+    <div id="dots"><i></i><i></i><i></i></div>
+  </div>
+
+  <div id="mascot" class="sleeping">
+    <span class="z">z</span><span class="z">z</span><span class="z">z</span>
+    <div id="tbubble"><i></i><i></i><i></i></div>
+    <div id="speech"></div>
+    <div id="float"><div id="inner">
+      <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <radialGradient id="moonG" cx="35%" cy="35%" r="80%">
+            <stop offset="0%" stop-color="#ece6f8"/>
+            <stop offset="55%" stop-color="#cfc2e9"/>
+            <stop offset="100%" stop-color="#a695d1"/>
+          </radialGradient>
+          <radialGradient id="faceG" cx="40%" cy="32%" r="80%">
+            <stop offset="0%" stop-color="#f9efd6"/>
+            <stop offset="60%" stop-color="#f3ddad"/>
+            <stop offset="100%" stop-color="#eac287"/>
+          </radialGradient>
+          <radialGradient id="eyeG" cx="35%" cy="30%" r="80%">
+            <stop offset="0%" stop-color="#6d54a3"/>
+            <stop offset="55%" stop-color="#43306e"/>
+            <stop offset="100%" stop-color="#241740"/>
+          </radialGradient>
+          <mask id="crescent">
+            <rect width="120" height="120" fill="#fff"/>
+            <circle cx="79" cy="39" r="43" fill="#000"/>
+          </mask>
+        </defs>
+
+        <!-- twinkling stars (replace the old glow) -->
+        <path class="star" fill="#d6cbe9" d="M18 26 L20 32 L26 34 L20 36 L18 42 L16 36 L10 34 L16 32 Z"/>
+        <path class="star s2" fill="#f3e9d2" d="M12 62 L13.4 66 L17.4 67.4 L13.4 68.8 L12 72.8 L10.6 68.8 L6.6 67.4 L10.6 66 Z"/>
+        <path class="star s3" fill="#e8927c" d="M106 84 L107.5 88.2 L111.7 89.7 L107.5 91.2 L106 95.4 L104.5 91.2 L100.3 89.7 L104.5 88.2 Z"/>
+
+        <!-- moon -->
+        <circle cx="52" cy="68" r="46" fill="url(#moonG)" mask="url(#crescent)"/>
+        <!-- plush moon: hand-stitched seam + a little stitched heart, Claude's make -->
+        <path d="M 52 30 A 38 38 0 1 0 88 80" fill="none" stroke="#8f79bd"
+              stroke-width="2" stroke-linecap="round" stroke-dasharray="0.5 6.5" opacity="0.65"/>
+        <path d="M30 64 C 27 60, 21 62, 22 67 C 22.8 71, 27 73.5, 30 75 C 33 73.5, 37.2 71, 38 67 C 39 62, 33 60, 30 64 Z"
+              fill="none" stroke="#8f79bd" stroke-width="1.6" stroke-linecap="round"
+              stroke-dasharray="0.4 3.4" opacity="0.8"/>
+        <g fill="#f3e9d2" opacity="0.4">
+          <circle cx="46" cy="88" r="1"/>
+          <circle cx="34" cy="94" r="0.7"/>
+          <circle cx="58" cy="100" r="0.9"/>
+        </g>
+        <g fill="#9c89c7" opacity="0.4">
+          <ellipse cx="32" cy="82" rx="3.2" ry="2.4"/>
+          <ellipse cx="46" cy="98" rx="2.4" ry="1.8"/>
+        </g>
+        <!-- shooting star (JS triggers .go now and then) -->
+        <g transform="translate(104, 12)"><g id="shoot">
+          <line x1="2" y1="-1" x2="16" y2="-9" stroke="#f3e9d2" stroke-width="1.4" stroke-linecap="round" opacity="0.7"/>
+          <path fill="#f3e9d2" d="M0 -4 L1.3 -0.9 L4.4 0.4 L1.3 1.7 L0 4.8 L-1.3 1.7 L-4.4 0.4 L-1.3 -0.9 Z"/>
+        </g></g>
+
+        <!-- dial ticks -->
+        <g id="ticks" fill="#f3e9d2">
+          <rect x="66.7" y="8"  width="2.6" height="8" rx="1.3" transform="rotate(6 68 50)"/>
+          <rect x="66.7" y="8"  width="2.6" height="8" rx="1.3" transform="rotate(44 68 50)"/>
+          <rect x="66.7" y="8"  width="2.6" height="8" rx="1.3" transform="rotate(82 68 50)"/>
+          <g fill="#b9a5ee">
+            <circle cx="68" cy="12" r="1.9" transform="rotate(25 68 50)"/>
+            <circle cx="68" cy="12" r="1.9" transform="rotate(63 68 50)"/>
+            <circle cx="68" cy="12" r="1.9" transform="rotate(100 68 50)"/>
+          </g>
+        </g>
+
+        <!-- face -->
+        <g transform="rotate(-14 68 50)">
+          <ellipse cx="68" cy="50" rx="26" ry="23" fill="url(#faceG)"/>
+
+          <ellipse id="blushL" cx="52" cy="59" rx="4.6" ry="2.9" fill="#f0b3c3" opacity="0.7"/>
+          <ellipse id="blushR" cx="83" cy="57" rx="4.6" ry="2.9" fill="#f0b3c3" opacity="0.7"/>
+
+          <g id="eyes">
+            <g id="f-open">
+              <g class="eyeball">
+                <ellipse cx="59" cy="50" rx="5" ry="6.6" fill="url(#eyeG)"/>
+                <ellipse cx="57.2" cy="47" rx="1.8" ry="2.4" fill="#fff" opacity="0.95"/>
+                <circle cx="61" cy="53.4" r="0.9" fill="#c9b8ec" opacity="0.8"/>
+              </g>
+              <g class="eyeball">
+                <ellipse cx="78" cy="48" rx="5" ry="6.6" fill="url(#eyeG)"/>
+                <ellipse cx="76.2" cy="45" rx="1.8" ry="2.4" fill="#fff" opacity="0.95"/>
+                <circle cx="80" cy="51.4" r="0.9" fill="#c9b8ec" opacity="0.8"/>
+              </g>
+            </g>
+            <g id="f-happy" display="none" fill="none" stroke="#43306e" stroke-width="2.6" stroke-linecap="round">
+              <path d="M54.5 51 Q59 45.5 63.5 51"/>
+              <path d="M73.5 49 Q78 43.5 82.5 49"/>
+            </g>
+            <g id="f-closed" display="none" fill="none" stroke="#5a4390" stroke-width="2.4" stroke-linecap="round">
+              <path d="M54.5 50 Q59 54 63.5 50"/>
+              <path d="M73.5 48 Q78 52 82.5 48"/>
+            </g>
+            <g id="f-wink" display="none">
+              <g class="eyeball">
+                <ellipse cx="59" cy="50" rx="5" ry="6.6" fill="url(#eyeG)"/>
+                <ellipse cx="57.2" cy="47" rx="1.8" ry="2.4" fill="#fff" opacity="0.95"/>
+              </g>
+              <path d="M73.5 48 Q78 44 82.5 48" fill="none" stroke="#43306e" stroke-width="2.6" stroke-linecap="round"/>
+            </g>
+            <g id="f-hearts" display="none" fill="#9b7ede">
+              <path d="M59 55 L54.6 50.2 A2.9 2.9 0 1 1 59 46.6 A2.9 2.9 0 1 1 63.4 50.2 Z"/>
+              <path d="M78 53 L73.6 48.2 A2.9 2.9 0 1 1 78 44.6 A2.9 2.9 0 1 1 82.4 48.2 Z"/>
+            </g>
+          </g>
+
+          <g id="mouths">
+            <path id="m-smile" d="M64 62.5 Q68 66 72 62.5" fill="none" stroke="#6b4fa0" stroke-width="2.1" stroke-linecap="round"/>
+            <path id="m-open" display="none" d="M63 61.5 Q68 69.5 73 61.5 Q68 64.5 63 61.5 Z" fill="#3a2a5e"/>
+            <circle id="m-o" display="none" cx="68" cy="63.5" r="2.7" fill="#3a2a5e"/>
+            <path id="m-sleep" display="none" d="M66.5 63.5 Q68 64.8 69.5 63.5" fill="none" stroke="#6b4fa0" stroke-width="1.6" stroke-linecap="round"/>
+          </g>
+        </g>
+      </svg>
+    </div></div>
+  </div>
+
+  <div id="menu">
+    <button data-mode="auto">Bubble: auto</button>
+    <button data-mode="pinned">Bubble: pinned</button>
+    <button data-mode="hidden">Bubble: hidden</button>
+    <hr />
+    <button id="menu-open">Open Claude</button>
+    <button id="menu-quit">Quit</button>
+  </div>
+</div>
+<script>
+  const el = id => document.getElementById(id);
+  const ACTIVE = new Set(["reading", "thinking", "working", "wrapping"]);
+  const PHASE_SHORT = { reading: "reading", thinking: "thinking", wrapping: "writing", done: "done ✓", sleeping: "idle" };
+  const PHRASES = {
+    wake: ["*yawn* hi!", "ooh, a prompt!", "I'm up, I'm up!", "*stretch* okay!", "hello hello!", "let's gooo", "a task! for me? oh. for Claude"],
+    thinking: ["hmm…", "thinking…", "let me think…", "pondering…", "*taps chin*", "brain time"],
+    working: ["working on it!", "busy busy!", "tick tock…", "*rolls up sleeves*", "here we go!", "beep boop… wait, wrong pet"],
+    chatter: ["*hums* ♪", "la la la ♪", "this part's fun", "ooh, interesting…", "*scribbles notes*", "almost… maybe…", "*flips through files*", "so organized today", "don't mind me ♪", "*sips moon tea*", "where was I… ah!", "the code smells nice today", "*dusts off a comma*", "shhh, it's compiling ♪", "I love this part", "*counts on fingers*", "carry the one…"],
+    pet: ["*happy wiggle*", "*melts*", "pat pat pat ♪", "more please!", "hehehe 💜", "*purrs* wait, do moons purr?"],
+    longTurn: ["still going…", "big one huh", "we're deep in it now", "so many steps!"],
+    done: ["done ✨", "ta-daa!", "all yours! 💜", "finished ✨", "nailed it!", "fresh out of the oven!", "come look!"],
+    boop: ["hehe!", "boop!", "💜", "eee!", "again again!", "*giggle*"],
+    hello: ["hi!! 💜", "you're back!", "hehe hi", "hello you ✨", "*waves*"],
+    sleepy: ["*snore*", "five more minutes…", "dreaming of clocks…", "zzz ♪", "*rolls over*"],
+    night: ["night shift 🌙", "cozy hours", "late one, huh?"],
+  };
+  const lastSaid = {};
+  const pickFrom = cat => {
+    const list = PHRASES[cat];
+    let choice = list[Math.floor(Math.random() * list.length)];
+    if (list.length > 1 && choice === lastSaid[cat]) {
+      choice = list[(list.indexOf(choice) + 1) % list.length];
+    }
+    lastSaid[cat] = choice;
+    return choice;
+  };
+
+  let state = { sessions: [] };
+  let cardMode = "auto";
+  let hovered = false;
+  let heartsUntil = 0;
+  let wideUntil = 0;
+  let popPulseUntil = 0;
+  let prevPhaseById = new Map();
+  let prevTurnById = new Map();
+  let saidLongTurn = false;
+  let lastCursorAt = 0;
+  let dartUntil = 0;
+  let petting = false;
+  let petMoves = 0;
+  let petTimer = null;
+  let saidPetLine = false;
+
+  function fmtElapsed(ms) {
+    if (!Number.isFinite(ms) || ms < 0) return "";
+    const m = Math.floor(ms / 60000);
+    const s = Math.floor((ms % 60000) / 1000);
+    return m > 0 ? `${m}m ${String(s).padStart(2, "0")}s` : `${s}s`;
+  }
+  function say(text, ms = 3300) {
+    const speech = el("speech");
+    speech.textContent = text;
+    speech.classList.add("show");
+    clearTimeout(say.timer);
+    say.timer = setTimeout(() => speech.classList.remove("show"), ms);
+  }
+
+  function setFace(eyes, mouth) {
+    for (const id of ["f-open", "f-happy", "f-closed", "f-wink", "f-hearts"]) {
+      el(id).setAttribute("display", id === `f-${eyes}` ? "inline" : "none");
+    }
+    for (const id of ["m-smile", "m-open", "m-o", "m-sleep"]) {
+      el(id).setAttribute("display", id === `m-${mouth}` ? "inline" : "none");
+    }
+  }
+
+  function spawnParticles(kind, count) {
+    const mascot = el("mascot");
+    const colors = ["#d6cbe9", "#f3e9d2", "#b9a5ee", "#8be6b4", "#f0b9c4"];
+    for (let i = 0; i < count; i++) {
+      const p = document.createElement("span");
+      p.className = "particle" + (kind === "confetti" ? " paper" : kind === "drift" ? " drift" : "");
+      if (kind === "confetti") p.style.background = colors[i % colors.length];
+      else p.textContent = kind === "hearts" ? ["💜", "✨", "💛"][i % 3] : "✨";
+      if (kind !== "drift") {
+        const angle = (Math.PI * 2 * i) / count + Math.random() * 0.6;
+        const dist = 34 + Math.random() * 30;
+        p.style.setProperty("--fx", `${Math.cos(angle) * dist}px`);
+        p.style.setProperty("--fy", `${Math.sin(angle) * dist - 24}px`);
+        p.style.setProperty("--rot", `${(Math.random() * 520 - 260).toFixed(0)}deg`);
+        p.style.left = "56px"; p.style.top = "48px";
+      } else {
+        p.style.left = `${18 + Math.random() * 80}px`;
+        p.style.top = `${14 + Math.random() * 30}px`;
+      }
+      mascot.appendChild(p);
+      setTimeout(() => p.remove(), 2600);
+    }
+  }
+
+  function primary() { return state.sessions[0] || null; }
+  function anyActive() { return state.sessions.some(s => ACTIVE.has(s.phase)); }
+  function globalPhase() {
+    const p = primary();
+    if (!p) return "sleeping";
+    if (ACTIVE.has(p.phase)) return p.phase;
+    if (state.sessions.some(s => ACTIVE.has(s.phase))) return "working";
+    if (state.sessions.some(s => s.phase === "done")) return "done";
+    return "sleeping";
+  }
+
+  // ------------------------------- render ---------------------------------
+  function render() {
+    const now = Date.now();
+    const phase = globalPhase();
+    const p = primary();
+
+    // Speech fires on hard data changes (new prompt / turn finished), not on
+    // observed phase transitions — batched transcript reads skip those.
+    for (const sess of state.sessions) {
+      const isPrimary = sess.id === (p && p.id);
+      const prevPhase = prevPhaseById.get(sess.id);
+      if (prevPhase !== sess.phase) {
+        prevPhaseById.set(sess.id, sess.phase);
+        if (prevPhase !== undefined) {
+          popPulseUntil = now + 5000;
+          if (isPrimary && sess.phase === "thinking") say(pickFrom("thinking"));
+        }
+      }
+      const turn = prevTurnById.get(sess.id);
+      if (!turn) {
+        prevTurnById.set(sess.id, { promptAt: sess.promptAt, doneAt: sess.doneAt });
+        continue;
+      }
+      if (sess.promptAt && sess.promptAt !== turn.promptAt) {
+        turn.promptAt = sess.promptAt;
+        if (isPrimary) {
+          saidLongTurn = false;
+          const hr = new Date().getHours();
+          say(hr >= 0 && hr < 5 && Math.random() < 0.5 ? pickFrom("night") : pickFrom("wake"));
+          wideUntil = now + 1600;
+          el("mascot").classList.add("stretch");
+          setTimeout(() => el("mascot").classList.remove("stretch"), 900);
+        }
+      }
+      if (sess.doneAt && sess.doneAt !== turn.doneAt) {
+        turn.doneAt = sess.doneAt;
+        if (isPrimary) {
+          say(pickFrom("done"), 4000);
+          spawnParticles("confetti", 12);
+          if (Math.random() < 0.6) {
+            el("mascot").classList.add("spinning");
+            setTimeout(() => el("mascot").classList.remove("spinning"), 950);
+          }
+        }
+      }
+    }
+    // long-turn commentary, once per turn
+    if (p && ACTIVE.has(p.phase) && p.promptAt && now - p.promptAt > 8 * 60000 && !saidLongTurn) {
+      saidLongTurn = true;
+      say(pickFrom("longTurn"));
+    }
+
+    // --- mascot pose ---
+    const mascot = el("mascot");
+    const keep = ["dragging", "boop", "blink", "spinning", "stretch"].filter(c => mascot.classList.contains(c));
+    let cls;
+    if (phase === "done") cls = "done";
+    else if (phase === "thinking") cls = "thinking";
+    else if (ACTIVE.has(phase)) cls = "working";
+    else cls = "sleeping";
+    if (hovered) cls = "hovered";
+    if (now < wideUntil) keep.push("wide");
+    mascot.className = [cls, ...keep].join(" ");
+
+    // --- face ---
+    // (hover keeps her eyes OPEN so they can follow your cursor — the happy
+    // arcs read as closed and killed the eye-tracking she loves)
+    if (now < heartsUntil) setFace("hearts", "open");
+    else if (petting) setFace("happy", "open");
+    else if (mascot.classList.contains("dragging")) setFace("open", "o");
+    else if (now < wideUntil) setFace("open", "o");
+    else if (hovered) setFace("open", "open");
+    else if (phase === "done") setFace("happy", "open");
+    else if (phase === "sleeping") setFace("closed", "sleep");
+    else setFace("open", "smile");
+
+    // --- bubble ---
+    let show;
+    if (cardMode === "pinned") show = true;
+    else if (cardMode === "hidden") show = hovered;
+    else show = anyActive() || hovered || now < popPulseUntil;
+    el("pop").className = show ? "" : "hidden";
+
+    if (show) {
+      const list = state.sessions;
+      el("dot").className = p && ACTIVE.has(p.phase) ? "active" : p && p.phase === "done" ? "done" : "";
+      el("title").textContent = p
+        ? `${p.project || "session"}${p.phase === "working" && p.steps ? ` · step ${p.steps}` : ` · ${PHASE_SHORT[p.phase] || p.phase}`}`
+        : "waiting for a prompt";
+      const end = p && p.phase === "done" ? (p.doneAt || now) : now;
+      el("time").textContent = p && p.promptAt ? fmtElapsed(end - p.promptAt) : "";
+
+      const detail = el("detail");
+      detail.className = "";
+      if (!p) detail.textContent = "";
+      else if (p.phase === "thinking" && p.thought) { detail.className = "thought"; detail.textContent = p.thought; }
+      else if (p.phase === "working" && p.stepLabel) detail.textContent = p.stepLabel;
+      else if (p.phase === "wrapping") detail.textContent = "putting the answer together…";
+      else if (p.phase === "done") detail.textContent = `finished · ${p.steps} step${p.steps === 1 ? "" : "s"}`;
+      else if (p.phase === "reading" && p.prompt) detail.textContent = `“${p.prompt}”`;
+      else detail.textContent = "";
+
+      const others = el("others");
+      others.textContent = "";
+      if (list.length > 1 && (hovered || cardMode === "pinned")) {
+        for (const sess of list.slice(1, 4)) {
+          const row = document.createElement("div");
+          row.className = "sess";
+          const dot = document.createElement("span");
+          dot.className = "sdot " + (ACTIVE.has(sess.phase) ? "active" : sess.phase === "done" ? "done" : "");
+          const proj = document.createElement("span");
+          proj.className = "sproj";
+          proj.textContent = sess.project || "session";
+          const what = document.createElement("span");
+          what.className = "swhat";
+          what.textContent = sess.phase === "working" && sess.steps ? `step ${sess.steps}` : (PHASE_SHORT[sess.phase] || sess.phase);
+          row.append(dot, proj, what);
+          others.appendChild(row);
+        }
+      } else if (list.length > 1) {
+        const row = document.createElement("div");
+        row.className = "sess";
+        row.textContent = `+${list.length - 1} more session${list.length > 2 ? "s" : ""}`;
+        row.style.opacity = "0.6";
+        others.appendChild(row);
+      }
+
+      el("dots").className = anyActive() ? "on" : "";
+    }
+  }
+  setInterval(render, 1000);
+
+  // ------------------------------ eye life --------------------------------
+  const EYE_CX = 212 + 66, EYE_CY = 220 + 49;
+  function aimEyes(dx, dy) {
+    const len = Math.hypot(dx, dy) || 1;
+    const reach = Math.min(len / 60, 1) * 2.7;
+    el("eyes").style.transform = `translate(${(dx / len) * reach}px, ${(dy / len) * reach}px)`;
+  }
+  window.pet.onCursor(({ x, y }) => {
+    lastCursorAt = Date.now();
+    if (Date.now() < dartUntil) return;
+    aimEyes(x - EYE_CX, y - EYE_CY);
+  });
+
+  (function blinkLoop() {
+    setTimeout(() => {
+      const mascot = el("mascot");
+      const eyesOpen = el("f-open").getAttribute("display") !== "none" || el("f-wink").getAttribute("display") !== "none";
+      if (eyesOpen && !mascot.classList.contains("boop")) {
+        if (Math.random() < 0.12 && !hovered) {
+          setFace("wink", "smile");
+          setTimeout(() => render(), 450);
+        } else {
+          mascot.classList.add("blink");
+          setTimeout(() => mascot.classList.remove("blink"), 140);
+        }
+      }
+      blinkLoop();
+    }, 2800 + Math.random() * 3600);
+  })();
+
+  // curious glances when the cursor's been still a while
+  (function dartLoop() {
+    setTimeout(() => {
+      const eyesOpen = el("f-open").getAttribute("display") !== "none";
+      if (eyesOpen && Date.now() - lastCursorAt > 4000) {
+        dartUntil = Date.now() + 800;
+        const glances = [[-40, -6], [40, -12], [0, -40], [-30, 20]];
+        const g = glances[Math.floor(Math.random() * glances.length)];
+        aimEyes(g[0], g[1]);
+        setTimeout(() => { if (Date.now() >= dartUntil) aimEyes(0, 8); }, 820);
+      }
+      dartLoop();
+    }, 6000 + Math.random() * 8000);
+  })();
+
+  (function ambient() {
+    setTimeout(() => {
+      const cls = el("mascot").className;
+      if (cls.startsWith("working") || cls.startsWith("thinking")) {
+        spawnParticles("drift", 1 + (Math.random() < 0.3 ? 1 : 0));
+      }
+      if (cls.startsWith("working") && Math.random() < 0.35 && !hovered) {
+        el("mascot").classList.add("boop");
+        setTimeout(() => el("mascot").classList.remove("boop"), 600);
+      }
+      ambient();
+    }, 4200 + Math.random() * 3800);
+  })();
+
+  // she mutters cute things while she works…
+  (function chatterLoop() {
+    setTimeout(() => {
+      const cls = el("mascot").className;
+      if ((cls.startsWith("working") || cls.startsWith("thinking")) && !hovered && Math.random() < 0.8) {
+        say(pickFrom("chatter"), 2800);
+      }
+      chatterLoop();
+    }, 24_000 + Math.random() * 30_000);
+  })();
+
+  // …and occasionally talks in her sleep
+  (function sleepyLoop() {
+    setTimeout(() => {
+      if (el("mascot").className.startsWith("sleeping") && Math.random() < 0.5) {
+        say(pickFrom("sleepy"), 2600);
+      }
+      sleepyLoop();
+    }, 120_000 + Math.random() * 180_000);
+  })();
+
+  // shooting stars, every now and then
+  (function shootLoop() {
+    setTimeout(() => {
+      if (!dragging) {
+        const shoot = el("shoot");
+        shoot.classList.remove("go");
+        void shoot.getBoundingClientRect(); // restart the animation
+        shoot.classList.add("go");
+      }
+      shootLoop();
+    }, 30_000 + Math.random() * 45_000);
+  })();
+
+  // --------------------- interactivity / click-through --------------------
+  let dragging = false;
+  document.addEventListener("dragstart", e => e.preventDefault());
+  document.addEventListener("mousemove", e => {
+    const over = Boolean(e.target.closest && e.target.closest("#pop, #mascot, #menu"));
+    window.pet.setInteractive(over || dragging);
+  });
+  document.addEventListener("mouseleave", () => { if (!dragging) window.pet.setInteractive(false); });
+
+  el("mascot").addEventListener("mouseenter", () => {
+    hovered = true;
+    spawnParticles("sparkles", 3);
+    if (Math.random() < 0.45) say(pickFrom("hello"), 1800);
+    render();
+  });
+  el("mascot").addEventListener("mouseleave", () => {
+    hovered = false;
+    petting = false; petMoves = 0; saidPetLine = false;
+    render();
+  });
+
+  // rub the cursor back and forth on her = petting
+  el("mascot").addEventListener("mousemove", () => {
+    if (dragging) return;
+    petMoves += 1;
+    if (petMoves > 22 && !petting) {
+      petting = true;
+      if (!saidPetLine) { saidPetLine = true; say(pickFrom("pet"), 2200); }
+      spawnParticles("hearts", 3);
+      render();
+    }
+    clearTimeout(petTimer);
+    petTimer = setTimeout(() => {
+      petting = false; petMoves = 0;
+      render();
+    }, 1400);
+  });
+
+  // ------------------------- body drag (whole pet) ------------------------
+  let dragStart = null;
+  let dragMoved = false;
+  let rafPending = false;
+  let lastDelta = { dx: 0, dy: 0 };
+
+  function beginDrag(e, elem) {
+    dragging = true;
+    dragMoved = false;
+    dragStart = { x: e.screenX, y: e.screenY };
+    try { elem.setPointerCapture(e.pointerId); } catch {}
+    window.pet.dragBegin();
+  }
+  function moveDrag(e, elem) {
+    if (!dragging) return;
+    const dx = e.screenX - dragStart.x;
+    const dy = e.screenY - dragStart.y;
+    if (Math.abs(dx) + Math.abs(dy) > 4) {
+      dragMoved = true;
+      elem.classList.add("dragging");
+    }
+    lastDelta = { dx, dy };
+    if (!rafPending) {
+      rafPending = true;
+      requestAnimationFrame(() => {
+        rafPending = false;
+        if (dragging) window.pet.dragMove(lastDelta.dx, lastDelta.dy);
+      });
+    }
+  }
+  function endDrag(elem) {
+    if (!dragging) return false;
+    dragging = false;
+    elem.classList.remove("dragging");
+    window.pet.dragEnd();
+    return dragMoved;
+  }
+
+  const mascot = el("mascot");
+  mascot.addEventListener("pointerdown", e => { if (e.button === 0) beginDrag(e, mascot); });
+  mascot.addEventListener("pointermove", e => moveDrag(e, mascot));
+  mascot.addEventListener("pointerup", e => {
+    const moved = endDrag(mascot);
+    if (!moved && e.button === 0) {
+      heartsUntil = Date.now() + 1300;
+      mascot.classList.add("boop");
+      spawnParticles("hearts", 6);
+      say(pickFrom("boop"), 1400);
+      setTimeout(() => mascot.classList.remove("boop"), 600);
+      render();
+      window.pet.openApp();
+    }
+  });
+
+  const pop = el("pop");
+  pop.addEventListener("pointerdown", e => {
+    if (e.button === 0 && !e.target.closest("button")) beginDrag(e, pop);
+  });
+  pop.addEventListener("pointermove", e => moveDrag(e, pop));
+  pop.addEventListener("pointerup", () => endDrag(pop));
+
+  // ----------------------------- context menu -----------------------------
+  const menu = el("menu");
+  function syncMenu() {
+    for (const btn of menu.querySelectorAll("button[data-mode]")) {
+      btn.className = btn.dataset.mode === cardMode ? "sel" : "";
+    }
+  }
+  document.addEventListener("contextmenu", e => {
+    if (!e.target.closest("#pop, #mascot")) return;
+    e.preventDefault();
+    syncMenu();
+    menu.style.left = `${Math.min(e.clientX, 340 - 134)}px`;
+    menu.style.top = `${Math.min(e.clientY, 344 - 150)}px`;
+    menu.classList.add("show");
+  });
+  document.addEventListener("click", e => {
+    if (!e.target.closest("#menu")) menu.classList.remove("show");
+  });
+  for (const btn of menu.querySelectorAll("button[data-mode]")) {
+    btn.addEventListener("click", () => {
+      cardMode = btn.dataset.mode;
+      window.pet.setCardMode(cardMode);
+      menu.classList.remove("show");
+      render();
+    });
+  }
+  el("menu-open").addEventListener("click", () => { menu.classList.remove("show"); window.pet.openApp(); });
+  el("menu-quit").addEventListener("click", () => window.pet.quit());
+
+  window.pet.onInit(({ cardMode: mode, ownerName }) => {
+    cardMode = mode || "auto";
+    // Your name, if you set one in ~/.claude/pet/config.json. The pet drops a
+    // few personal lines into its idle chatter. No name set, no name said.
+    if (ownerName) {
+      PHRASES.chatter.push(
+        `extra nice, it's for ${ownerName} \u2728`,
+        `${ownerName} is going to like this one`,
+        `doing my best for ${ownerName} \u266a`,
+      );
+    }
+    render();
+  });
+  window.pet.onState(s => { state = s; render(); });
+</script>
+</body>
+</html>

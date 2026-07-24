@@ -1,0 +1,13 @@
+{
+  "name": "dayah-projects",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Small things I have built and am happy to share.",
+  "scripts": {
+    "pet": "electron claude-pet/main.mjs",
+    "pet:install-login-item": "node claude-pet/install-launch-agent.mjs"
+  },
+  "devDependencies": {
+    "electron": "^42.2.0"
+  }
+}
